@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as path;
+import 'package:file_picker/file_picker.dart';
+import 'package:pdfx/pdfx.dart';
 import '../services/ocr_service.dart';
 import '../services/ai_service.dart';
 import '../models/receipt_item.dart';
@@ -20,30 +22,51 @@ class _ScanScreenState extends State<ScanScreen> {
   final _aiService = AIService();
   bool _isLoading = false;
 
-  Future<void> _pickImage(ImageSource source) async {
-    final picker = ImagePicker();
-    final XFile? image = await picker.pickImage(source: source);
-    
-    if (image == null) return;
-    
+  Future<void> _processFile(String filePath, {bool isPdf = false}) async {
     setState(() => _isLoading = true);
     
     try {
       final appDir = await getApplicationDocumentsDirectory();
-      final fileName = 'receipt_${DateTime.now().millisecondsSinceEpoch}${path.extension(image.path)}';
-      final savedImage = await File(image.path).copy(path.join(appDir.path, fileName));
+      String pathToAnalyze = filePath;
+
+      if (isPdf) {
+        // Convert first page of PDF to image
+        final document = await PdfDocument.openFile(filePath);
+        final page = await document.getPage(1);
+        final pageImage = await page.render(
+          width: page.width * 2,
+          height: page.height * 2,
+          format: PdfPageImageFormat.jpeg,
+          quality: 100,
+        );
+        
+        final fileName = 'pdf_page_${DateTime.now().millisecondsSinceEpoch}.jpg';
+        final pdfImageFile = File(path.join(appDir.path, fileName));
+        await pdfImageFile.writeAsBytes(pageImage!.bytes);
+        pathToAnalyze = pdfImageFile.path;
+        
+        await page.close();
+        await document.close();
+      } else {
+        // Save image to app dir if it's not already there
+        if (!filePath.contains(appDir.path)) {
+          final fileName = 'receipt_${DateTime.now().millisecondsSinceEpoch}${path.extension(filePath)}';
+          final savedImage = await File(filePath).copy(path.join(appDir.path, fileName));
+          pathToAnalyze = savedImage.path;
+        }
+      }
 
       List<ReceiptItem> items = [];
-      String shopName = 'Kassenbon';
+      String shopName = 'Rechnung';
 
       if (AIService.apiKey != null && AIService.apiKey!.isNotEmpty) {
         // AI Approach
-        final aiResult = await _aiService.analyzeReceipt(savedImage.path);
-        shopName = aiResult['shopName'] ?? 'Kassenbon';
+        final aiResult = await _aiService.analyzeReceipt(pathToAnalyze);
+        shopName = aiResult['shopName'] ?? 'Rechnung';
         items = _aiService.mapToReceiptItems(aiResult['items'] ?? []);
       } else {
         // Legacy OCR Approach
-        items = await _ocrService.processImage(savedImage.path);
+        items = await _ocrService.processImage(pathToAnalyze);
       }
       
       if (!mounted) return;
@@ -54,7 +77,7 @@ class _ScanScreenState extends State<ScanScreen> {
           builder: (context) => ScanResultScreen(
             initialItems: items,
             shopName: shopName,
-            imagePath: savedImage.path,
+            imagePath: pathToAnalyze,
           ),
         ),
       );
@@ -62,7 +85,7 @@ class _ScanScreenState extends State<ScanScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Fehler beim Scannen: $e'),
+            content: Text('Fehler beim Verarbeiten: $e'),
             duration: const Duration(seconds: 5),
             action: SnackBarAction(label: 'OK', onPressed: () {}),
           ),
@@ -70,6 +93,24 @@ class _ScanScreenState extends State<ScanScreen> {
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _pickImage(ImageSource source) async {
+    final picker = ImagePicker();
+    final XFile? image = await picker.pickImage(source: source);
+    if (image == null) return;
+    await _processFile(image.path);
+  }
+
+  Future<void> _pickPDF() async {
+    FilePickerResult? result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['pdf'],
+    );
+
+    if (result != null && result.files.single.path != null) {
+      await _processFile(result.files.single.path!, isPdf: true);
     }
   }
 
@@ -121,6 +162,12 @@ class _ScanScreenState extends State<ScanScreen> {
                   onPressed: () => _pickImage(ImageSource.gallery),
                   icon: const Icon(Icons.photo_library),
                   label: const Text('Aus Galerie wählen'),
+                ),
+                const SizedBox(height: 8),
+                TextButton.icon(
+                  onPressed: _pickPDF,
+                  icon: const Icon(Icons.picture_as_pdf),
+                  label: const Text('PDF Datei hochladen'),
                 ),
               ],
             ),

@@ -24,7 +24,7 @@ class DatabaseService {
 
     return await openDatabase(
       path,
-      version: 4,
+      version: 5,
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON');
       },
@@ -45,6 +45,9 @@ class DatabaseService {
       await db.execute('DELETE FROM receipt_items WHERE receiptId NOT IN (SELECT id FROM receipts)');
       await db.execute('DELETE FROM assignments WHERE itemId NOT IN (SELECT id FROM receipt_items)');
     }
+    if (oldVersion < 5) {
+      await db.execute('ALTER TABLE persons ADD COLUMN groupName TEXT');
+    }
   }
 
   Future _createDB(Database db, int version) async {
@@ -56,7 +59,8 @@ class DatabaseService {
     await db.execute('''
       CREATE TABLE persons (
         id $idType,
-        name $textType
+        name $textType,
+        groupName TEXT
       )
     ''');
 
@@ -106,6 +110,11 @@ class DatabaseService {
     final db = await instance.database;
     final result = await db.query('persons');
     return result.map((json) => Person.fromMap(json)).toList();
+  }
+
+  Future<void> deletePerson(int id) async {
+    final db = await instance.database;
+    await db.delete('persons', where: 'id = ?', whereArgs: [id]);
   }
 
   // Receipts

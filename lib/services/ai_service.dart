@@ -1,21 +1,34 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:google_generative_ai/google_generative_ai.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/receipt_item.dart';
 
 class AIService {
-  static String? apiKey;
+  static const String _apiKeyPrefsKey = 'gemini_api_key';
+  static String? _apiKey;
+
+  static String? get apiKey => _apiKey;
+
+  static Future<void> init() async {
+    final prefs = await SharedPreferences.getInstance();
+    _apiKey = prefs.getString(_apiKeyPrefsKey);
+  }
+
+  static Future<void> setApiKey(String key) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_apiKeyPrefsKey, key);
+    _apiKey = key;
+  }
 
   Future<Map<String, dynamic>> analyzeReceipt(String imagePath) async {
-    if (apiKey == null || apiKey!.isEmpty) {
+    if (_apiKey == null || _apiKey!.isEmpty) {
       throw Exception(
         'Bitte gib zuerst deinen Gemini API-Key in den Einstellungen ein.',
       );
     }
 
-    // Wir probieren "gemini-1.5-flash-latest", da dieser Alias oft stabiler ist.
-    // Hinweis: "3.1" gibt es für Gemini aktuell nicht (wir sind bei 1.5 / 2.0).
-    // Aber 1.5 Flash ist das aktuellste und schnellste Modell für diesen Zweck.
+    // Wir nutzen "gemini-1.5-flash", da dies das aktuellste stabile Modell für diesen Zweck ist.
     final model = GenerativeModel(
       model: 'gemini-2.5-flash',
       apiKey: apiKey!,

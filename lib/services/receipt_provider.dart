@@ -35,8 +35,13 @@ class ReceiptProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> addPerson(String name) async {
-    await _dbService.createPerson(Person(name: name));
+  Future<void> addPerson(String name, {String? groupName}) async {
+    await _dbService.createPerson(Person(name: name, groupName: groupName));
+    await loadAll();
+  }
+
+  Future<void> deletePerson(int id) async {
+    await _dbService.deletePerson(id);
     await loadAll();
   }
 

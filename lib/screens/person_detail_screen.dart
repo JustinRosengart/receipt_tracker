@@ -18,6 +18,7 @@ class PersonDetailScreen extends StatefulWidget {
 
 class _PersonDetailScreenState extends State<PersonDetailScreen> {
   late Future<List<Map<String, dynamic>>> _detailsFuture;
+  final Set<int> _selectedReceiptIds = {};
 
   @override
   void initState() {
@@ -27,8 +28,46 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
 
   void _refresh() {
     setState(() {
+      _selectedReceiptIds.clear();
       _detailsFuture = DatabaseService.instance.getDetailedDebtForPerson(widget.person.id!);
     });
+  }
+
+  Future<void> _shareMultipleReceipts(Map<int, List<Map<String, dynamic>>> groupedData) async {
+    if (_selectedReceiptIds.isEmpty) return;
+
+    String message = 'Hallo ${widget.person.name},\n\nhier sind die gesammelten Abrechnungen:\n\n';
+    List<XFile> filesToShare = [];
+    double grandTotal = 0;
+
+    for (var rid in _selectedReceiptIds) {
+      final items = groupedData[rid]!;
+      final firstItem = items.first;
+      final date = DateTime.parse(firstItem['date']);
+      final shopName = firstItem['shopName'];
+      final imagePath = firstItem['imagePath'];
+      double receiptTotal = items.fold(0, (sum, item) => sum + item['sharePrice']);
+      grandTotal += receiptTotal;
+
+      message += '--- $shopName (${DateFormat('dd.MM.yyyy').format(date)}) ---\n';
+      for (var item in items) {
+        message += '• ${item['assignedQuantity']}x ${item['itemName']}: ${(item['sharePrice'] as double).toStringAsFixed(2)} €\n';
+      }
+      message += '*Summe: ${receiptTotal.toStringAsFixed(2)} €*\n\n';
+
+      if (imagePath != null && await File(imagePath).exists()) {
+        filesToShare.add(XFile(imagePath));
+      }
+    }
+
+    message += '---------------------------\n';
+    message += '*GESAMTBETRAG: ${grandTotal.toStringAsFixed(2)} €*\n\nTracked with Receipt Tracker 🧾';
+
+    if (filesToShare.isNotEmpty) {
+      await Share.shareXFiles(filesToShare, text: message);
+    } else {
+      await Share.share(message);
+    }
   }
 
   Future<void> _shareToWhatsApp(Map<String, dynamic> firstItem, List<Map<String, dynamic>> items, double total) async {
@@ -92,135 +131,173 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
 
           final receiptIds = grouped.keys.toList();
 
-          return ListView.builder(
-            padding: const EdgeInsets.all(16),
-            itemCount: receiptIds.length,
-            itemBuilder: (context, index) {
-              final rid = receiptIds[index];
-              final items = grouped[rid]!;
-              final firstItem = items.first;
-              final date = DateTime.parse(firstItem['date']);
-              final shopName = firstItem['shopName'];
-              final imagePath = firstItem['imagePath'];
-              final isAllPaid = items.every((item) => item['isPaid'] == 1);
-              
-              double receiptTotal = items.fold(0, (sum, item) => sum + item['sharePrice']);
+          return Stack(
+            children: [
+              ListView.builder(
+                padding: EdgeInsets.only(left: 16, right: 16, top: 16, bottom: _selectedReceiptIds.isNotEmpty ? 80 : 16),
+                itemCount: receiptIds.length,
+                itemBuilder: (context, index) {
+                  final rid = receiptIds[index];
+                  final items = grouped[rid]!;
+                  final firstItem = items.first;
+                  final date = DateTime.parse(firstItem['date']);
+                  final shopName = firstItem['shopName'];
+                  final imagePath = firstItem['imagePath'];
+                  final isAllPaid = items.every((item) => item['isPaid'] == 1);
+                  final isSelected = _selectedReceiptIds.contains(rid);
+                  
+                  double receiptTotal = items.fold(0, (sum, item) => sum + item['sharePrice']);
 
-              return Card(
-                elevation: 0,
-                color: isAllPaid 
-                    ? theme.colorScheme.surfaceVariant.withOpacity(0.3) 
-                    : theme.colorScheme.surfaceContainerLow,
-                margin: const EdgeInsets.only(bottom: 20),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(20),
-                  side: BorderSide(
-                    color: isAllPaid ? Colors.green.withOpacity(0.3) : theme.colorScheme.outlineVariant, 
-                    width: 0.5
-                  ),
-                ),
-                child: Opacity(
-                  opacity: isAllPaid ? 0.7 : 1.0,
-                  child: Padding(
-                    padding: const EdgeInsets.all(16.0),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Expanded(
+                  return Row(
+                    children: [
+                      if (!isAllPaid)
+                        Checkbox(
+                          value: isSelected, 
+                          onChanged: (val) {
+                            setState(() {
+                              if (val == true) {
+                                _selectedReceiptIds.add(rid);
+                              } else {
+                                _selectedReceiptIds.remove(rid);
+                              }
+                            });
+                          }
+                        ),
+                      Expanded(
+                        child: Card(
+                          elevation: 0,
+                          color: isAllPaid 
+                              ? theme.colorScheme.surfaceVariant.withOpacity(0.3) 
+                              : isSelected ? theme.colorScheme.primaryContainer.withOpacity(0.2) : theme.colorScheme.surfaceContainerLow,
+                          margin: const EdgeInsets.only(bottom: 20),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(20),
+                            side: BorderSide(
+                              color: isAllPaid ? Colors.green.withOpacity(0.3) : isSelected ? theme.colorScheme.primary : theme.colorScheme.outlineVariant, 
+                              width: isSelected ? 2 : 0.5
+                            ),
+                          ),
+                          child: Opacity(
+                            opacity: isAllPaid ? 0.7 : 1.0,
+                            child: Padding(
+                              padding: const EdgeInsets.all(16.0),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(shopName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-                                  Text(DateFormat('dd.MM.yyyy HH:mm').format(date), 
-                                    style: TextStyle(color: theme.colorScheme.onSurfaceVariant, fontSize: 12)),
+                                  Row(
+                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Text(shopName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+                                            Text(DateFormat('dd.MM.yyyy HH:mm').format(date), 
+                                              style: TextStyle(color: theme.colorScheme.onSurfaceVariant, fontSize: 12)),
+                                          ],
+                                        ),
+                                      ),
+                                      if (!isSelected)
+                                        IconButton(
+                                          icon: const Icon(Icons.share, color: Colors.green),
+                                          tooltip: 'Per WhatsApp teilen',
+                                          onPressed: () => _shareToWhatsApp(firstItem, items, receiptTotal),
+                                        ),
+                                      if (imagePath != null)
+                                        IconButton(
+                                          icon: const Icon(Icons.image_outlined, color: Colors.blueAccent),
+                                          onPressed: () => _showImageDialog(context, imagePath),
+                                        ),
+                                      PopupMenuButton(
+                                        itemBuilder: (context) => [
+                                          PopupMenuItem(
+                                            value: 'pay',
+                                            child: Text(isAllPaid ? 'Als offen markieren' : 'Als bezahlt markieren'),
+                                          ),
+                                          const PopupMenuItem(
+                                            value: 'delete',
+                                            child: Text('Beleg löschen', style: TextStyle(color: Colors.red)),
+                                          ),
+                                        ],
+                                        onSelected: (val) async {
+                                          if (val == 'pay') {
+                                            await provider.togglePaymentStatus(rid, widget.person.id!, !isAllPaid);
+                                            _refresh();
+                                          } else if (val == 'delete') {
+                                            final confirm = await _showDeleteConfirm(context);
+                                            if (confirm) {
+                                              await provider.deleteReceipt(rid);
+                                              _refresh();
+                                            }
+                                          }
+                                        },
+                                      ),
+                                    ],
+                                  ),
+                                  const Divider(height: 24),
+                                  ...items.map((item) {
+                                    return Padding(
+                                      padding: const EdgeInsets.only(bottom: 8.0),
+                                      child: Row(
+                                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              '${item['assignedQuantity']}x ${item['itemName']}',
+                                              style: TextStyle(
+                                                fontSize: 14,
+                                                decoration: item['isPaid'] == 1 ? TextDecoration.lineThrough : null,
+                                              ),
+                                            ),
+                                          ),
+                                          Text(
+                                            '${(item['sharePrice'] as double).toStringAsFixed(2)} €',
+                                            style: const TextStyle(fontWeight: FontWeight.w500),
+                                          ),
+                                        ],
+                                      ),
+                                    );
+                                  }),
+                                  const Divider(height: 24),
+                                  Row(
+                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Text(isAllPaid ? 'Bezahlt' : 'Summe für diesen Bon', 
+                                        style: TextStyle(fontWeight: FontWeight.bold, color: isAllPaid ? Colors.green : null)),
+                                      Text(
+                                        '${receiptTotal.toStringAsFixed(2)} €',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.bold, 
+                                          color: isAllPaid ? Colors.green : theme.colorScheme.primary, 
+                                          fontSize: 16
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ],
                               ),
                             ),
-                            IconButton(
-                              icon: const Icon(Icons.share, color: Colors.green),
-                              tooltip: 'Per WhatsApp teilen',
-                              onPressed: () => _shareToWhatsApp(firstItem, items, receiptTotal),
-                            ),
-                            if (imagePath != null)
-                              IconButton(
-                                icon: const Icon(Icons.image_outlined, color: Colors.blueAccent),
-                                onPressed: () => _showImageDialog(context, imagePath),
-                              ),
-                            PopupMenuButton(
-                              itemBuilder: (context) => [
-                                PopupMenuItem(
-                                  value: 'pay',
-                                  child: Text(isAllPaid ? 'Als offen markieren' : 'Als bezahlt markieren'),
-                                ),
-                                const PopupMenuItem(
-                                  value: 'delete',
-                                  child: Text('Beleg löschen', style: TextStyle(color: Colors.red)),
-                                ),
-                              ],
-                              onSelected: (val) async {
-                                if (val == 'pay') {
-                                  await provider.togglePaymentStatus(rid, widget.person.id!, !isAllPaid);
-                                  _refresh();
-                                } else if (val == 'delete') {
-                                  final confirm = await _showDeleteConfirm(context);
-                                  if (confirm) {
-                                    await provider.deleteReceipt(rid);
-                                    _refresh();
-                                  }
-                                }
-                              },
-                            ),
-                          ],
+                          ),
                         ),
-                        const Divider(height: 24),
-                        ...items.map((item) {
-                          return Padding(
-                            padding: const EdgeInsets.only(bottom: 8.0),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    '${item['assignedQuantity']}x ${item['itemName']}',
-                                    style: TextStyle(
-                                      fontSize: 14,
-                                      decoration: item['isPaid'] == 1 ? TextDecoration.lineThrough : null,
-                                    ),
-                                  ),
-                                ),
-                                Text(
-                                  '${(item['sharePrice'] as double).toStringAsFixed(2)} €',
-                                  style: const TextStyle(fontWeight: FontWeight.w500),
-                                ),
-                              ],
-                            ),
-                          );
-                        }),
-                        const Divider(height: 24),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(isAllPaid ? 'Bezahlt' : 'Summe für diesen Bon', 
-                              style: TextStyle(fontWeight: FontWeight.bold, color: isAllPaid ? Colors.green : null)),
-                            Text(
-                              '${receiptTotal.toStringAsFixed(2)} €',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold, 
-                                color: isAllPaid ? Colors.green : theme.colorScheme.primary, 
-                                fontSize: 16
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+              if (_selectedReceiptIds.isNotEmpty)
+                Positioned(
+                  bottom: 16,
+                  left: 16,
+                  right: 16,
+                  child: FloatingActionButton.extended(
+                    heroTag: 'share_multiple_fab',
+                    onPressed: () => _shareMultipleReceipts(grouped),
+                    label: Text('${_selectedReceiptIds.length} Belege bündeln & senden'),
+                    icon: const Icon(Icons.send),
+                    backgroundColor: Colors.green,
                   ),
                 ),
-              );
-            },
+            ],
           );
         },
       ),

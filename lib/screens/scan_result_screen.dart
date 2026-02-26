@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../models/receipt_item.dart';
-import '../models/person.dart';
 import '../models/assignment.dart';
 import '../models/receipt.dart';
 import '../services/receipt_provider.dart';
@@ -236,6 +235,7 @@ class _ScanResultScreenState extends State<ScanResultScreen> {
         },
       ),
       floatingActionButton: FloatingActionButton.extended(
+        heroTag: 'add_item_fab',
         onPressed: _addItem,
         icon: const Icon(Icons.add_shopping_cart),
         label: const Text('Artikel hinzufügen'),

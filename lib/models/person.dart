@@ -1,13 +1,15 @@
 class Person {
   final int? id;
   final String name;
+  final String? groupName;
 
-  Person({this.id, required this.name});
+  Person({this.id, required this.name, this.groupName});
 
   Map<String, dynamic> toMap() {
     return {
       'id': id,
       'name': name,
+      'groupName': groupName,
     };
   }
 
@@ -15,6 +17,7 @@ class Person {
     return Person(
       id: map['id'],
       name: map['name'],
+      groupName: map['groupName'],
     );
   }
 }

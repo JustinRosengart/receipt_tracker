@@ -49,6 +49,11 @@ Receipt Tracker is a smart Flutter application designed to simplify the way you 
    flutter run
    ```
 
+5. **Build the app:**
+   ```bash
+   flutter clean && flutter pub get && flutter build apk --release
+   ```
+
 ## 🏗️ Architecture
 
 The project follows a clean, service-oriented architecture:

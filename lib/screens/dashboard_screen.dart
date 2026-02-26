@@ -6,8 +6,15 @@ import '../services/ai_service.dart';
 import 'scan_screen.dart';
 import 'person_detail_screen.dart';
 
-class DashboardScreen extends StatelessWidget {
+class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
+
+  @override
+  State<DashboardScreen> createState() => _DashboardScreenState();
+}
+
+class _DashboardScreenState extends State<DashboardScreen> {
+  Set<String>? _selectedGroups;
 
   @override
   Widget build(BuildContext context) {
@@ -43,77 +50,125 @@ class DashboardScreen extends StatelessWidget {
 
           // Group persons
           Map<String, List<Person>> groupedPersons = {};
+          Set<String> allGroups = {};
           for (var person in provider.persons) {
             String group = person.groupName ?? 'Sonstige';
+            allGroups.add(group);
             if (!groupedPersons.containsKey(group)) groupedPersons[group] = [];
             groupedPersons[group]!.add(person);
           }
           
-          final sortedGroups = groupedPersons.keys.toList()..sort();
+          final sortedAllGroups = allGroups.toList()..sort();
           
-          return ListView.builder(
-            padding: const EdgeInsets.all(16),
-            itemCount: sortedGroups.length,
-            itemBuilder: (context, groupIndex) {
-              final groupName = sortedGroups[groupIndex];
-              final personsInGroup = groupedPersons[groupName]!;
+          // Initialize selected groups if not yet done or if new groups were added
+          if (_selectedGroups == null) {
+            _selectedGroups = Set.from(allGroups);
+          } else {
+            // Optional: Auto-select new groups that might have been added
+            // _selectedGroups!.addAll(allGroups.difference(_selectedGroups!));
+          }
 
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8.0, horizontal: 4),
-                    child: Text(
-                      groupName.toUpperCase(),
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 1.2,
-                        color: theme.colorScheme.primary,
-                      ),
-                    ),
+          final displayedGroups = sortedAllGroups.where((g) => _selectedGroups!.contains(g)).toList();
+          
+          return Column(
+            children: [
+              if (sortedAllGroups.length > 1)
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  child: Row(
+                    children: sortedAllGroups.map((group) {
+                      final isSelected = _selectedGroups!.contains(group);
+                      return Padding(
+                        padding: const EdgeInsets.only(right: 8.0),
+                        child: FilterChip(
+                          label: Text(group),
+                          selected: isSelected,
+                          onSelected: (selected) {
+                            setState(() {
+                              if (selected) {
+                                _selectedGroups!.add(group);
+                              } else {
+                                _selectedGroups!.remove(group);
+                              }
+                            });
+                          },
+                          selectedColor: theme.colorScheme.primaryContainer,
+                          checkmarkColor: theme.colorScheme.primary,
+                        ),
+                      );
+                    }).toList(),
                   ),
-                  ...personsInGroup.map((person) {
-                    final debt = provider.debts[person.id] ?? 0.0;
-                    return Card(
-                      elevation: 0,
-                      color: theme.colorScheme.surfaceContainerLow,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(20),
-                        side: BorderSide(color: theme.colorScheme.outlineVariant, width: 0.5),
-                      ),
-                      margin: const EdgeInsets.only(bottom: 12),
-                      child: ListTile(
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-                        leading: CircleAvatar(
-                          backgroundColor: theme.colorScheme.primaryContainer,
-                          child: Text(person.name[0].toUpperCase(), style: TextStyle(color: theme.colorScheme.primary, fontWeight: FontWeight.bold)),
-                        ),
-                        title: Text(person.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-                        subtitle: const Text('Klicken für Details'),
-                        trailing: Text(
-                          '${debt.toStringAsFixed(2)} €',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                            color: debt > 0 ? theme.colorScheme.primary : Colors.green,
-                          ),
-                        ),
-                        onTap: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (context) => PersonDetailScreen(person: person),
+                ),
+              Expanded(
+                child: displayedGroups.isEmpty
+                  ? const Center(child: Text('Keine Gruppen ausgewählt.'))
+                  : ListView.builder(
+                      padding: const EdgeInsets.all(16),
+                      itemCount: displayedGroups.length,
+                      itemBuilder: (context, groupIndex) {
+                        final groupName = displayedGroups[groupIndex];
+                        final personsInGroup = groupedPersons[groupName]!;
+
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 8.0, horizontal: 4),
+                              child: Text(
+                                groupName.toUpperCase(),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                  letterSpacing: 1.2,
+                                  color: theme.colorScheme.primary,
+                                ),
+                              ),
                             ),
-                          );
-                        },
-                      ),
-                    );
-                  }),
-                  const SizedBox(height: 16),
-                ],
-              );
-            },
+                            ...personsInGroup.map((person) {
+                              final debt = provider.debts[person.id] ?? 0.0;
+                              return Card(
+                                elevation: 0,
+                                color: theme.colorScheme.surfaceContainerLow,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(20),
+                                  side: BorderSide(color: theme.colorScheme.outlineVariant, width: 0.5),
+                                ),
+                                margin: const EdgeInsets.only(bottom: 12),
+                                child: ListTile(
+                                  contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                                  leading: CircleAvatar(
+                                    backgroundColor: theme.colorScheme.primaryContainer,
+                                    child: Text(person.name[0].toUpperCase(), style: TextStyle(color: theme.colorScheme.primary, fontWeight: FontWeight.bold)),
+                                  ),
+                                  title: Text(person.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+                                  subtitle: const Text('Klicken für Details'),
+                                  trailing: Text(
+                                    '${debt.toStringAsFixed(2)} €',
+                                    style: TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.bold,
+                                      color: debt > 0 ? theme.colorScheme.primary : Colors.green,
+                                    ),
+                                  ),
+                                  onTap: () {
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (context) => PersonDetailScreen(person: person),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              );
+                            }),
+                            const SizedBox(height: 16),
+                          ],
+                        );
+                      },
+                    ),
+              ),
+            ],
           );
         },
       ),

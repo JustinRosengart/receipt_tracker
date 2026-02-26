@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../models/receipt_item.dart';
 import '../models/assignment.dart';
 import '../models/receipt.dart';
+import '../models/person.dart';
 import '../services/receipt_provider.dart';
 
 class ScanResultScreen extends StatefulWidget {
@@ -25,6 +26,7 @@ class _ScanResultScreenState extends State<ScanResultScreen> {
   late List<ReceiptItem> items;
   // Map: ItemIndex -> Map: PersonId -> Quantity
   Map<int, Map<int, int>> assignments = {};
+  Set<String>? _selectedGroups;
 
   @override
   void initState() {
@@ -51,7 +53,19 @@ class _ScanResultScreenState extends State<ScanResultScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final persons = Provider.of<ReceiptProvider>(context).persons;
+    final provider = Provider.of<ReceiptProvider>(context);
+    final allPersons = provider.persons;
+    
+    // Group management
+    Set<String> allGroups = allPersons.map((p) => p.groupName ?? 'Sonstige').toSet();
+    final sortedGroups = allGroups.toList()..sort();
+    
+    if (_selectedGroups == null) {
+      _selectedGroups = Set.from(allGroups);
+    }
+
+    final filteredPersons = allPersons.where((p) => _selectedGroups!.contains(p.groupName ?? 'Sonstige')).toList();
+
     double totalSum = items.fold(0, (sum, item) => sum + item.price);
     
     return Scaffold(
@@ -75,164 +89,203 @@ class _ScanResultScreenState extends State<ScanResultScreen> {
           ),
         ],
       ),
-      body: ListView.builder(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
-        itemCount: items.length,
-        itemBuilder: (context, index) {
-          final item = items[index];
-          final totalAssigned = _getTotalAssigned(index);
-          final hasMultiQuantity = item.quantity > 1;
-          final unitPrice = item.price / item.quantity;
-          
-          return Card(
-            elevation: 0,
-            color: theme.colorScheme.surfaceContainerLow,
-            margin: const EdgeInsets.only(bottom: 12),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(20),
-              side: BorderSide(color: theme.colorScheme.outlineVariant, width: 0.5),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(16.0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(item.name, 
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
-                            if (hasMultiQuantity)
-                              Text('${item.quantity} x ${unitPrice.toStringAsFixed(2)} € (Einzelpreis)',
-                                style: TextStyle(fontSize: 13, color: theme.colorScheme.secondary)),
-                          ],
-                        ),
-                      ),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Text('${item.price.toStringAsFixed(2)} €', 
-                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: theme.colorScheme.primary)),
-                          if (hasMultiQuantity && totalAssigned < item.quantity)
-                            Text('Noch ${item.quantity - totalAssigned} offen',
-                              style: TextStyle(fontSize: 11, color: theme.colorScheme.error, fontWeight: FontWeight.bold)),
-                        ],
-                      ),
-                      const SizedBox(width: 4),
-                      PopupMenuButton(
-                        icon: const Icon(Icons.more_vert, size: 20),
-                        itemBuilder: (context) => [
-                          const PopupMenuItem(value: 'edit', child: Text('Bearbeiten')),
-                          const PopupMenuItem(value: 'delete', child: Text('Löschen', style: TextStyle(color: Colors.red))),
-                        ],
-                        onSelected: (val) {
-                          if (val == 'edit') _editItemDialog(context, index);
-                          if (val == 'delete') {
-                            setState(() {
-                              items.removeAt(index);
-                              assignments.remove(index);
-                              var newAssignments = <int, Map<int, int>>{};
-                              for (int i = 0; i < items.length; i++) {
-                                newAssignments[i] = assignments[i] ?? {};
-                              }
-                              assignments = newAssignments;
-                            });
-                          }
-                        },
-                      ),
-                    ],
-                  ),
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 12.0),
-                    child: Divider(height: 1),
-                  ),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 10,
-                    children: persons.map((person) {
-                      int assignedQty = assignments[index]?[person.id] ?? 0;
-                      bool isAssigned = assignedQty > 0;
-                      
-                      return InkWell(
-                        onTap: () {
+      body: Column(
+        children: [
+          if (allGroups.length > 1)
+            Container(
+              color: theme.colorScheme.surface,
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  children: sortedGroups.map((group) {
+                    final isSelected = _selectedGroups!.contains(group);
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 8.0),
+                      child: FilterChip(
+                        label: Text(group),
+                        selected: isSelected,
+                        onSelected: (selected) {
                           setState(() {
-                            if (!hasMultiQuantity) {
-                              // Einzige Auswahl-Logik: Nur eine Person möglich
-                              if (isAssigned) {
-                                assignments[index]![person.id!] = 0;
-                              } else {
-                                // Andere abwählen
-                                assignments[index] = {person.id!: 1};
-                              }
+                            if (selected) {
+                              _selectedGroups!.add(group);
                             } else {
-                              // Mengen-Logik: Mehrere Einheiten pro Person möglich
-                              if (totalAssigned < item.quantity) {
-                                // Wenn noch was frei ist: Immer um 1 erhöhen
-                                assignments[index]![person.id!] = assignedQty + 1;
-                              } else if (isAssigned) {
-                                // Wenn voll, aber Person hat was: Reset auf 0
-                                assignments[index]![person.id!] = 0;
-                              }
+                              _selectedGroups!.remove(group);
                             }
                           });
                         },
-                        onLongPress: () {
-                          setState(() {
-                            assignments[index]![person.id!] = 0;
-                          });
-                        },
-                        borderRadius: BorderRadius.circular(24),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 200),
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: isAssigned 
-                                ? theme.colorScheme.primaryContainer 
-                                : theme.colorScheme.surface,
-                            borderRadius: BorderRadius.circular(24),
-                            border: Border.all(
-                              color: isAssigned 
-                                  ? theme.colorScheme.primary 
-                                  : theme.colorScheme.outlineVariant,
-                              width: isAssigned ? 1.5 : 1,
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(person.name, 
-                                style: TextStyle(
-                                  color: isAssigned ? theme.colorScheme.onPrimaryContainer : theme.colorScheme.onSurface,
-                                  fontWeight: isAssigned ? FontWeight.bold : FontWeight.normal,
-                                  fontSize: 14,
-                                )),
-                              if (isAssigned && hasMultiQuantity) ...[
-                                const SizedBox(width: 6),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: theme.colorScheme.primary,
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: Text('$assignedQty', 
-                                    style: const TextStyle(fontSize: 10, color: Colors.white, fontWeight: FontWeight.bold)),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                ],
+                        selectedColor: theme.colorScheme.primaryContainer,
+                        checkmarkColor: theme.colorScheme.primary,
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    );
+                  }).toList(),
+                ),
               ),
             ),
-          );
-        },
+          Expanded(
+            child: ListView.builder(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
+              itemCount: items.length,
+              itemBuilder: (context, index) {
+                final item = items[index];
+                final totalAssigned = _getTotalAssigned(index);
+                final hasMultiQuantity = item.quantity > 1;
+                final unitPrice = item.price / item.quantity;
+                
+                return Card(
+                  elevation: 0,
+                  color: theme.colorScheme.surfaceContainerLow,
+                  margin: const EdgeInsets.only(bottom: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(20),
+                    side: BorderSide(color: theme.colorScheme.outlineVariant, width: 0.5),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(16.0),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(item.name, 
+                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+                                  if (hasMultiQuantity)
+                                    Text('${item.quantity} x ${unitPrice.toStringAsFixed(2)} € (Einzelpreis)',
+                                      style: TextStyle(fontSize: 13, color: theme.colorScheme.secondary)),
+                                ],
+                              ),
+                            ),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Text('${item.price.toStringAsFixed(2)} €', 
+                                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: theme.colorScheme.primary)),
+                                if (hasMultiQuantity && totalAssigned < item.quantity)
+                                  Text('Noch ${item.quantity - totalAssigned} offen',
+                                    style: TextStyle(fontSize: 11, color: theme.colorScheme.error, fontWeight: FontWeight.bold)),
+                              ],
+                            ),
+                            const SizedBox(width: 4),
+                            PopupMenuButton(
+                              icon: const Icon(Icons.more_vert, size: 20),
+                              itemBuilder: (context) => [
+                                const PopupMenuItem(value: 'edit', child: Text('Bearbeiten')),
+                                const PopupMenuItem(value: 'delete', child: Text('Löschen', style: TextStyle(color: Colors.red))),
+                              ],
+                              onSelected: (val) {
+                                if (val == 'edit') _editItemDialog(context, index);
+                                if (val == 'delete') {
+                                  setState(() {
+                                    items.removeAt(index);
+                                    assignments.remove(index);
+                                    var newAssignments = <int, Map<int, int>>{};
+                                    for (int i = 0; i < items.length; i++) {
+                                      newAssignments[i] = assignments[i] ?? {};
+                                    }
+                                    assignments = newAssignments;
+                                  });
+                                }
+                              },
+                            ),
+                          ],
+                        ),
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 12.0),
+                          child: Divider(height: 1),
+                        ),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 10,
+                          children: filteredPersons.map((person) {
+                            int assignedQty = assignments[index]?[person.id] ?? 0;
+                            bool isAssigned = assignedQty > 0;
+                            
+                            return InkWell(
+                              onTap: () {
+                                setState(() {
+                                  if (!hasMultiQuantity) {
+                                    // Einzige Auswahl-Logik: Nur eine Person möglich
+                                    if (isAssigned) {
+                                      assignments[index]![person.id!] = 0;
+                                    } else {
+                                      // Andere abwählen
+                                      assignments[index] = {person.id!: 1};
+                                    }
+                                  } else {
+                                    // Mengen-Logik: Mehrere Einheiten pro Person möglich
+                                    if (totalAssigned < item.quantity) {
+                                      // Wenn noch was frei ist: Immer um 1 erhöhen
+                                      assignments[index]![person.id!] = assignedQty + 1;
+                                    } else if (isAssigned) {
+                                      // Wenn voll, aber Person hat was: Reset auf 0
+                                      assignments[index]![person.id!] = 0;
+                                    }
+                                  }
+                                });
+                              },
+                              onLongPress: () {
+                                setState(() {
+                                  assignments[index]![person.id!] = 0;
+                                });
+                              },
+                              borderRadius: BorderRadius.circular(24),
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 200),
+                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                decoration: BoxDecoration(
+                                  color: isAssigned 
+                                      ? theme.colorScheme.primaryContainer 
+                                      : theme.colorScheme.surface,
+                                  borderRadius: BorderRadius.circular(24),
+                                  border: Border.all(
+                                    color: isAssigned 
+                                        ? theme.colorScheme.primary 
+                                        : theme.colorScheme.outlineVariant,
+                                    width: isAssigned ? 1.5 : 1,
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(person.name, 
+                                      style: TextStyle(
+                                        color: isAssigned ? theme.colorScheme.onPrimaryContainer : theme.colorScheme.onSurface,
+                                        fontWeight: isAssigned ? FontWeight.bold : FontWeight.normal,
+                                        fontSize: 14,
+                                      )),
+                                    if (isAssigned && hasMultiQuantity) ...[
+                                      const SizedBox(width: 6),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color: theme.colorScheme.primary,
+                                          borderRadius: BorderRadius.circular(10),
+                                        ),
+                                        child: Text('$assignedQty', 
+                                          style: const TextStyle(fontSize: 10, color: Colors.white, fontWeight: FontWeight.bold)),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
       ),
       floatingActionButton: FloatingActionButton.extended(
         heroTag: 'add_item_fab',

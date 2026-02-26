@@ -49,7 +49,8 @@ class AIService {
       }
       
       Regeln:
-      - Ignoriere Pfand, Rabatte (zieh sie vom Artikel ab) und Steuern als eigene Positionen.
+      - Ignoriere Rabatte (zieh sie vom Artikel ab) und Steuern als eigene Positionen.
+      - Wenn Pfand bei einem bspw Getränk mit aufgelistet ist, sollte das auf den Preis des Getränks aufgerechnet werden.
       - Wenn mehrere gleiche Artikel gekauft wurden (z.B. "2 x 1.50"), fasse sie zusammen und setze quantity auf 2.
       - Der Preis (price) soll der Gesamtpreis für diese Position sein (z.B. 3.00 bei 2 Stück à 1.50).
       - Gib NUR das rohe JSON zurück.

@@ -40,6 +40,38 @@ class ReceiptProvider extends ChangeNotifier {
     await loadAll();
   }
 
+  Future<void> updatePerson(Person person) async {
+    await _dbService.updatePerson(person);
+    await loadAll();
+  }
+
+  Future<void> updatePersonBalance(int personId, double newBalance) async {
+    final personIndex = _persons.indexWhere((p) => p.id == personId);
+    if (personIndex != -1) {
+      final updatedPerson = _persons[personIndex].copyWith(balance: newBalance);
+      await _dbService.updatePerson(updatedPerson);
+      await loadAll();
+    }
+  }
+
+  Future<void> addBalance(int personId, double amount) async {
+    final person = _persons.firstWhere((p) => p.id == personId);
+    await updatePersonBalance(personId, person.balance + amount);
+  }
+
+  Future<void> payReceiptsWithBalance(int personId, List<int> receiptIds, double totalAmount) async {
+    final person = _persons.firstWhere((p) => p.id == personId);
+    
+    // Update balance
+    await updatePersonBalance(personId, person.balance - totalAmount);
+    
+    // Mark receipts as paid
+    for (var rid in receiptIds) {
+      await _dbService.markReceiptAsPaidForPerson(rid, personId, true);
+    }
+    await loadAll();
+  }
+
   Future<void> deletePerson(int id) async {
     await _dbService.deletePerson(id);
     await loadAll();
@@ -49,23 +81,18 @@ class ReceiptProvider extends ChangeNotifier {
     final receiptId = await _dbService.createReceipt(receipt);
     
     for (var item in items) {
-      final itemId = await _dbService.createReceiptItem(ReceiptItem(
+      await _dbService.createReceiptItem(ReceiptItem(
         receiptId: receiptId,
         name: item.name,
         price: item.price,
         quantity: item.quantity,
       ));
-      
-      if (assignments.containsKey(item.id)) { // Note: itemId might need careful handling since item.id is null initially
-        // This logic needs to be refined for the UI flow
-      }
     }
     
     await loadAll();
     return receiptId;
   }
 
-  // Simplified version for now
   Future<void> deleteReceipt(int receiptId) async {
     await _dbService.deleteReceipt(receiptId);
     await loadAll();
@@ -89,7 +116,6 @@ class ReceiptProvider extends ChangeNotifier {
       );
       final itemId = await _dbService.createReceiptItem(newItem);
       
-      // Find assignments where itemId matches the original index
       final itemAssignments = assignments.where((a) => a.itemId == i).toList();
       for (var assignment in itemAssignments) {
         await _dbService.createAssignment(Assignment(

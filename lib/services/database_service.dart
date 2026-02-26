@@ -24,7 +24,7 @@ class DatabaseService {
 
     return await openDatabase(
       path,
-      version: 5,
+      version: 6,
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON');
       },
@@ -48,6 +48,9 @@ class DatabaseService {
     if (oldVersion < 5) {
       await db.execute('ALTER TABLE persons ADD COLUMN groupName TEXT');
     }
+    if (oldVersion < 6) {
+      await db.execute('ALTER TABLE persons ADD COLUMN balance REAL DEFAULT 0.0');
+    }
   }
 
   Future _createDB(Database db, int version) async {
@@ -60,7 +63,8 @@ class DatabaseService {
       CREATE TABLE persons (
         id $idType,
         name $textType,
-        groupName TEXT
+        groupName TEXT,
+        balance REAL DEFAULT 0.0
       )
     ''');
 
@@ -110,6 +114,16 @@ class DatabaseService {
     final db = await instance.database;
     final result = await db.query('persons');
     return result.map((json) => Person.fromMap(json)).toList();
+  }
+
+  Future<void> updatePerson(Person person) async {
+    final db = await instance.database;
+    await db.update(
+      'persons', 
+      person.toMap(), 
+      where: 'id = ?', 
+      whereArgs: [person.id]
+    );
   }
 
   Future<void> deletePerson(int id) async {

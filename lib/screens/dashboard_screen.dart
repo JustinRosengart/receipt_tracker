@@ -60,12 +60,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
           
           final sortedAllGroups = allGroups.toList()..sort();
           
-          // Initialize selected groups if not yet done or if new groups were added
           if (_selectedGroups == null) {
             _selectedGroups = Set.from(allGroups);
-          } else {
-            // Optional: Auto-select new groups that might have been added
-            // _selectedGroups!.addAll(allGroups.difference(_selectedGroups!));
           }
 
           final displayedGroups = sortedAllGroups.where((g) => _selectedGroups!.contains(g)).toList();
@@ -127,6 +123,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             ),
                             ...personsInGroup.map((person) {
                               final debt = provider.debts[person.id] ?? 0.0;
+                              final balance = person.balance;
+                              final finalDebt = (debt - balance).clamp(0.0, double.infinity);
+                              
                               return Card(
                                 elevation: 0,
                                 color: theme.colorScheme.surfaceContainerLow,
@@ -142,14 +141,24 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     child: Text(person.name[0].toUpperCase(), style: TextStyle(color: theme.colorScheme.primary, fontWeight: FontWeight.bold)),
                                   ),
                                   title: Text(person.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-                                  subtitle: const Text('Klicken für Details'),
-                                  trailing: Text(
-                                    '${debt.toStringAsFixed(2)} €',
-                                    style: TextStyle(
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.bold,
-                                      color: debt > 0 ? theme.colorScheme.primary : Colors.green,
-                                    ),
+                                  subtitle: balance > 0 
+                                    ? Text('Guthaben: ${balance.toStringAsFixed(2)} €', style: const TextStyle(color: Colors.green, fontWeight: FontWeight.w500))
+                                    : const Text('Klicken für Details'),
+                                  trailing: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: [
+                                      Text(
+                                        '${finalDebt.toStringAsFixed(2)} €',
+                                        style: TextStyle(
+                                          fontSize: 18,
+                                          fontWeight: FontWeight.bold,
+                                          color: finalDebt > 0 ? theme.colorScheme.primary : Colors.green,
+                                        ),
+                                      ),
+                                      if (balance > 0 && debt > 0)
+                                        Text('(${debt.toStringAsFixed(2)} € offen)', style: const TextStyle(fontSize: 10)),
+                                    ],
                                   ),
                                   onTap: () {
                                     Navigator.push(
@@ -159,6 +168,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                       ),
                                     );
                                   },
+                                  onLongPress: () => _showAddBalanceDialog(context, person),
                                 ),
                               );
                             }),
@@ -206,6 +216,56 @@ class _DashboardScreenState extends State<DashboardScreen> {
             },
             icon: const Icon(Icons.camera_alt),
             label: const Text('Rechnung scannen'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showAddBalanceDialog(BuildContext context, Person person) {
+    final controller = TextEditingController();
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Guthaben für ${person.name}'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('Aktuelles Guthaben: ${person.balance.toStringAsFixed(2)} €'),
+            const SizedBox(height: 16),
+            TextField(
+              controller: controller,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: 'Betrag hinzufügen (€)',
+                border: OutlineInputBorder(),
+                prefixIcon: Icon(Icons.add),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Abbrechen')),
+          TextButton(
+            onPressed: () {
+              final amount = double.tryParse(controller.text.replaceFirst(',', '.'));
+              if (amount != null && amount > 0) {
+                Provider.of<ReceiptProvider>(context, listen: false).addBalance(person.id!, amount);
+                Navigator.pop(context);
+              }
+            }, 
+            child: const Text('Hinzufügen')
+          ),
+          ElevatedButton(
+            onPressed: () {
+              final amount = double.tryParse(controller.text.replaceFirst(',', '.'));
+              if (amount != null) {
+                Provider.of<ReceiptProvider>(context, listen: false).updatePersonBalance(person.id!, amount);
+                Navigator.pop(context);
+              }
+            }, 
+            child: const Text('Setzen')
           ),
         ],
       ),

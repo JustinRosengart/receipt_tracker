@@ -1,6 +1,6 @@
 # Receipt Tracker 🧾
 
-Receipt Tracker is a smart Flutter application designed to simplify the way you manage shopping receipts and split expenses. By combining **Local OCR** and **Generative AI**, the app automatically extracts items and prices from your receipts, allowing you to assign them to friends or housemates in seconds.
+Receipt Tracker is a smart Flutter application designed to simplify the way you manage shopping receipts and split expenses. Using **Gemini** or **on-device OCR**, the app automatically extracts items and prices from your receipts, allowing you to assign them to friends or housemates in seconds.
 
 > [!NOTE]  
 > This application was created and evolved with the help of [Gemini CLI](https://github.com/google/gemini-cli), an interactive AI-powered development tool.
@@ -8,12 +8,17 @@ Receipt Tracker is a smart Flutter application designed to simplify the way you 
 ## ✨ Features
 
 - **Smart Scanning:** Capture receipts using your camera, upload from your gallery, or pick PDF files.
-- **AI-Powered Parsing:** Uses **Google ML Kit** for initial text recognition and **Gemini 1.5 Flash** to intelligently structure items, prices, and quantities.
+- **Receipt Parsing:** With your own API key, **Gemini 2.5 Flash** reads the receipt image and returns items, prices, and quantities. Without a key, **Google ML Kit** recognizes the text on your device and simple rules extract items and prices.
 - **Expense Splitting:** Easily assign specific items (or portions of items) to different people.
 - **Debt Overview:** Track exactly who owes what at a glance on the dashboard.
 - **Payment Tracking:** Mark receipts as paid for individual participants.
-- **Local-First:** All your data, including receipt images and transaction history, is stored securely on your device using SQLite.
+- **Local Storage:** Receipts, splits, and payment status are stored on your device in SQLite, receipt images in the app folder. There is no account and no backend server.
 - **Dark Mode Support:** Beautifully adapts to your system's light or dark theme.
+
+## 🔒 What Leaves Your Device
+
+- **With a Gemini API key:** the full receipt image (for PDFs, the first page as an image) is sent to Google for parsing.
+- **Without a key:** receipts are parsed on your device and are not sent to Gemini.
 
 ## 🚀 Tech Stack
 
@@ -30,7 +35,7 @@ Receipt Tracker is a smart Flutter application designed to simplify the way you 
 ### Prerequisites
 - Flutter SDK (>= 3.11.0)
 - Android Studio / Xcode
-- A **Gemini API Key** (Get one at [Google AI Studio](https://aistudio.google.com/))
+- Optional: a **Gemini API Key** for AI parsing (Get one at [Google AI Studio](https://aistudio.google.com/))
 
 ### Setup
 1. **Clone the repository:**
@@ -44,8 +49,8 @@ Receipt Tracker is a smart Flutter application designed to simplify the way you 
    flutter pub get
    ```
 
-3. **Configure API Key:**
-   The app requires you to enter your Gemini API Key in the settings screen to enable AI parsing.
+3. **Configure API Key (optional):**
+   Enter your Gemini API Key in the settings screen to enable AI parsing. Without it, the app uses on-device OCR.
 
 4. **Run the app:**
    ```bash
@@ -64,8 +69,8 @@ The project follows a clean, service-oriented architecture:
 - **`/lib/models`**: Data entities (Person, Receipt, ReceiptItem, Assignment).
 - **`/lib/services`**:
     - `DatabaseService`: Handles all SQLite CRUD operations and migrations.
-    - `OCRService`: Processes images locally to extract raw text blocks.
-    - `AIService`: Sends raw text or images to Gemini to return structured JSON.
+    - `OCRService`: Reads items and prices from images on the device. Used when no API key is set.
+    - `AIService`: Sends the receipt image to Gemini and returns structured JSON. Used when an API key is set.
     - `ReceiptProvider`: The central state hub coordinating UI and services.
 - **`/lib/screens`**: UI layers for the Dashboard, Scanning, and Details.
 
